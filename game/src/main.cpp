@@ -38,6 +38,7 @@
 #include "ntr/rom.hpp"
 #include "ntr/runtime.hpp"
 #include "perf_log.hpp"
+#include "speed_log.hpp"
 #include "settings.hpp"
 #include "setup.hpp"
 #include "ui/app.hpp"
@@ -134,7 +135,7 @@ public:
     // Game thread.
     bool init_graphics(const std::filesystem::path& save_path) {
         use_save_path(save_path);
-        if (!presenter_.init(window_, allow_flip_model)) {
+        if (!presenter_.init(window_, flip_model)) {
             std::fprintf(stderr, "cannot open the game window: %s\n", SDL_GetError());
             return false;
         }
@@ -149,7 +150,7 @@ public:
             SDL_ResumeAudioStreamDevice(audio_);
         }
         next_frame_ = std::chrono::steady_clock::now();
-        skipping_ = settings.skip_logos;
+        skipping_ = light_video_ = settings.skip_logos;
         if (skipping_) presenter_.present(nullptr, settings.filter);  // black until the title screen
         return true;
     }
@@ -186,7 +187,7 @@ public:
         // Match the window: render at least as many pixels as a screen covers (any excess is filtered down).
         v.scale = settings.scale ? settings.scale
                                  : std::clamp(int(std::ceil(presenter_.largest_screen_height() / kScreenH - 0.01f)), 1, 16);
-        if (v.renderer == ntr::Renderer::Software) v.scale = 1;  // native only
+        if (v.renderer == ntr::Renderer::Software || light_video_) v.scale = 1;  // (Software: native only)
         v.better_polygons = settings.better_polygons;
         v.hires_coordinates = settings.hires_coordinates;
         v.stable_textures = settings.stable_textures;
@@ -196,14 +197,33 @@ public:
         v.hud_edges = settings.hud_edges;
         v.hud_scale = settings.hud_scale;
         // (the software renderer can't draw extra frames: it stays at 60)
-        v.display_rate = settings.interpolate && settings.display_rate && v.renderer != ntr::Renderer::Software;
+        v.display_rate = settings.interpolate && settings.display_rate && v.renderer != ntr::Renderer::Software && !light_video_;
         return v;
+    }
+
+    bool behind_start_screen() const { return ui_ready_ && ui::is_prelaunch_open(); }
+
+    // The start screen has the settings that help a slow PC, so the game behind it must not make it slow: the game is drawn
+    // at the DS's size while the logos are skipped (they are not shown), and for as long as the start screen is open once
+    // the game turns out not to keep up (the title shows through the start screen, so not otherwise).
+    void update_light_video() {
+        if (!behind_start_screen() || skipping_ || unpaced) {
+            start_screen_speed_.reset();
+        } else if (start_screen_speed_.frame(seconds(), kFrameSeconds)) {
+            std::fprintf(stderr, "start screen: the game runs at %.0f%%, drawing it at 1x until Play\n",
+                         start_screen_speed_.speed() * 100);
+        }
+        const bool light = skipping_ || start_screen_speed_.slow();
+        if (light == light_video_) return;
+        light_video_ = light;
+        sync_video();
     }
 
     void attach(ntr::Runtime* rt) {
         runtime_ = rt;
         wii_cutscenes_.set_dir(wii::movie_dir(data_dir));
         sent_video_ = rt->video();
+        attached_at_ = seconds();
         sync_video();
         update_title();
         // The first run offers the Welcome presets, once the game is up (as Dusklight does after it has started).
@@ -232,6 +252,7 @@ public:
     }
 
     bool show_frame(const ntr::Frame& frame) {
+        update_light_video();
         if (title_dirty_) update_title();  // a change made last frame is now in effect
         if (runtime_->video().wide_extra != presenter_.wide_extra()) update_layout();  // (the layout follows what is in use)
         ++frames_;
@@ -256,10 +277,12 @@ public:
             // unheard at full speed. Stop at the title music, on any input, or after a safety limit.
             if (!cfie::events.title_bgm_started && !input_active_ && frames_ < kMaxLogoSkipFrames) {
                 // The interface keeps being drawn while it is over the logos (the start screen, or its fade-out and the
-                // hint after Play), every few frames: they are skipped at full speed, and its animations run on real time.
+                // hint after Play), at the display's rate: they are skipped at full speed, and its animations run on real
+                // time. (By time, not by frames: on a slow PC even a few of the game's frames are a long wait.)
                 const double now = seconds();
                 if (ui::any_document_visible()) ui_visible_at_ = now;
-                if (now - ui_visible_at_ < 3.0 && (frames_ & 3) == 0) {
+                if (now - ui_visible_at_ < 3.0 && now - ui_shown_at_ >= 1.0 / display_hz()) {
+                    ui_shown_at_ = now;
                     presenter_.set_vsync(false);
                     present_ui_only();
                 }
@@ -268,6 +291,10 @@ public:
             }
             skipping_ = false;
             next_frame_ = std::chrono::steady_clock::now();
+            if (!unpaced)
+                std::fprintf(stderr, "logos skipped: %llu frames in %.1f s\n", (unsigned long long)frames_,
+                             seconds() - attached_at_);
+            speed_log_.pause();
         }
         dump_movie_frame(frame);
         update_wii_cutscene();
@@ -284,6 +311,7 @@ public:
             shot_path = report_shot_.c_str();  // (the game itself, a few frames after the menu closed)
             report_shot = true;
         }
+        presented_ = false;
         if (runtime_->video().display_rate) {
             present_display_rate(frame, shot_path);
         } else {
@@ -291,11 +319,19 @@ public:
             present_timed(&frame, shot_path, 0, 0, 0);
         }
         if (++frames_since_save_ > 120) flush_save();
-        if (script_shot) script_shot_.clear();
-        if (report_shot) finish_report();
+        // (a PC that does not keep up shows no picture at all for some frames: the next one that is shown is saved then)
+        if (script_shot && presented_) script_shot_.clear();
+        if (report_shot && presented_) finish_report();
+        if (report_shot && !presented_) report_countdown_ = 1;
         pace_late_ms_ = 0;
         if (script_quit_ && frames_ >= script_quit_) return false;
         if (!unpaced && !runtime_->video().display_rate) pace();
+        if (!unpaced && speed_log_.frame(seconds(), kFrameSeconds, frame.emu_ms)) {
+            int w = 0, h = 0;
+            SDL_GetWindowSizeInPixels(window_, &w, &h);
+            std::fprintf(stderr, "%s, window %dx%d at %.0f Hz%s\n", speed_log_.line().c_str(), w, h, display_hz(),
+                         behind_start_screen() ? ", on the start screen" : "");
+        }
         log_frame(frame);
         return true;
     }
@@ -350,15 +386,15 @@ public:
         presenter_.clear_picture();
     }
 
-    // Presents a picture; with --perf-log, times it (the k-th of the emulated frame).
+    // Presents a picture and times it (the k-th of the emulated frame).
     void present_timed(const ntr::Frame* f, const char* shot_path, int k, double interp_ms, double late_ms) {
-        if (!perf_log.is_open()) {
-            presenter_.present(f, settings.filter, shot_path);
-            return;
-        }
         const double t = seconds();
         presenter_.present(f, settings.filter, shot_path);
-        perf_log.presented(frames_, k, (seconds() - t) * 1000.0, interp_ms, late_ms, presenter_.present_serial());
+        presented_ = true;
+        const double ms = (seconds() - t) * 1000.0;
+        speed_log_.present(ms);
+        speed_log_.blend(interp_ms);
+        if (perf_log.is_open()) perf_log.presented(frames_, k, ms, interp_ms, late_ms, presenter_.present_serial());
     }
 
     // The testing logs of an emulated frame, once it has been shown (--perf-log, --frame-hash).
@@ -885,7 +921,7 @@ private:
                 SDL_SetWindowTitle(window2_, (std::string(kTitle) + "  |  second screen").c_str());
                 if (icon_) app_icon::apply_to_window(window2_, *icon_);
             });
-            if (window2_) presenter_.open_second(window2_, allow_flip_model);
+            if (window2_) presenter_.open_second(window2_);
         } else if (!wanted && window2_) {
             presenter_.close_second();
             SDL_Window* w = window2_;
@@ -1333,6 +1369,12 @@ private:
     std::string report_shot_, report_stamp_;
     bool ui_ready_ = false;                    // the interface is up
     double ui_visible_at_ = -100;              // when something of it last was showing (seconds())
+    double ui_shown_at_ = -100;                // while the logos are skipped: when it was last drawn (seconds())
+    bool presented_ = false;                   // a picture was shown for this emulated frame
+    bool light_video_ = false;                 // the game is drawn at 1x for now (update_light_video)
+    KeepUp start_screen_speed_;                // whether the game keeps up behind the start screen
+    double attached_at_ = 0;                   // when the game started (seconds())
+    SpeedLog speed_log_;
     bool ui_was_open_ = false;                 // something of it was showing last frame
     bool quit_requested_ = false;              // Quit, in the start screen or the menu
     bool report_requested_ = false;            // Report an issue
@@ -1368,7 +1410,7 @@ public:
     setup::Status status;
     std::multimap<uint64_t, std::string> set_at;           // debugging: --set-at-frame: "key=value" settings
     std::multimap<uint64_t, std::pair<int, int>> resize_at;  // debugging: --resize-at-frame: window sizes
-    bool allow_flip_model = true;    // Windows: present through DXGI when possible
+    video::FlipModel flip_model = video::FlipModel::Auto;  // Windows: present through DXGI
     double virtual_display_hz = 144; // testing: with --unpaced, the refresh rate display-rate 3D assumes
     bool perf = false;               // --perf: log hitches in frame pacing
 };
@@ -1478,20 +1520,36 @@ int main(int argc, char** argv) {
     std::filesystem::path data_dir, save_path, settings_path;
     bool data_dir_given = false;
     {
-        // --data-dir <folder> (testing) keeps everything in that folder; portable.txt next to the program keeps it in a
-        // data folder beside it.
+        // --data-dir <folder> keeps everything in that folder; portable.txt next to the program keeps it in a data folder
+        // beside it.
         const char* base_path = SDL_GetBasePath();
         // (an AppImage runs from a read-only mount: "next to the program" is next to the .AppImage file)
         std::string appimage_dir;
         if (const char* appimage = std::getenv("APPIMAGE")) appimage_dir = std::filesystem::path(appimage).parent_path().string();
+        // (an unpacked AppImage, as RecompLauncher runs it: APPDIR is its folder, the one with AppRun, when this
+        // program is inside it)
+        else if (const char* appdir = std::getenv("APPDIR"); appdir && *appdir && base_path) {
+            std::error_code e;
+            const std::filesystem::path dir = std::filesystem::weakly_canonical(appdir, e);
+            const std::filesystem::path self = std::filesystem::weakly_canonical(base_path, e);
+            const auto d = std::mismatch(dir.begin(), dir.end(), self.begin(), self.end()).first;
+            if (!dir.empty() && d == dir.end()) appimage_dir = dir.string();
+        }
         const char* base = appimage_dir.empty() ? base_path : appimage_dir.c_str();
         std::error_code ec;
         std::filesystem::path given;
         for (int i = first_option; i + 1 < argc; i++)
             if (std::strcmp(argv[i], "--data-dir") == 0) given = argv[i + 1];
-        data_dir_given = !given.empty();
+        // (RecompLauncher passes its data folder, RECOMPLAUNCHER_DATA, as --data-dir)
+        const char* launcher_data = std::getenv("RECOMPLAUNCHER_DATA");
+        bool from_launcher = false;
         if (!given.empty()) {
             data_dir = given;
+            std::filesystem::create_directories(data_dir, ec);
+            from_launcher = launcher_data && *launcher_data && std::filesystem::equivalent(given, launcher_data, ec);
+        } else if (launcher_data && *launcher_data) {
+            // (without --data-dir too, when the player skipped its Easy Setup: it wins over portable.txt)
+            data_dir = launcher_data;
             std::filesystem::create_directories(data_dir, ec);
         } else if (base && std::filesystem::exists(std::filesystem::path(base) / "portable.txt", ec)) {
             data_dir = std::filesystem::path(base) / "data";
@@ -1500,6 +1558,8 @@ int main(int argc, char** argv) {
             data_dir = pref;
             SDL_free(pref);
         }
+        // (the Windows exe's icon is still written when the launcher gives the folder: --data-dir alone is for tests)
+        data_dir_given = !given.empty() && !from_launcher;
         if (!data_dir.empty()) {
             save_path = data_dir / "saves" / "cfie.sav";
             settings_path = data_dir / "settings.ini";
@@ -1510,11 +1570,14 @@ int main(int argc, char** argv) {
     for (int i = first_option; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--no-settings" || a == "--input-script" || a == "--ui-script" || a == "--unpaced" ||
-            a == "--exit-after-frames" || a == "--help" || a == "-h")
-            testing = true;
+            a == "--exit-after-frames" || a == "--help" || a == "-h" || a == "--prepare")
+            testing = true;  // (--prepare: a launcher reads its stdout, which the log would otherwise take over)
     }
     report::set_data_dir(data_dir);
-    if (!testing) report::start_log();
+    if (!testing) {
+        report::start_log();
+        std::fprintf(stderr, "%s", report::redact(report::system_info()).c_str());
+    }
     crash_report::install(testing || data_dir.empty() ? std::filesystem::path{} : data_dir / "crashes", !testing);
     if (argc >= 2 && (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
         std::fprintf(stderr,
@@ -1549,7 +1612,8 @@ int main(int argc, char** argv) {
                      "  --no-skip-logos --trace-calls --trace-threads --trace-files --net-log --perf --fps-probe --gx-probe --gx-check\n"
                      "  --profile-functions <file> --dump-at-frame <n> --dump-ram-at-frame <n> <file> --gx-dump-at-frame <n> --exit-after-frames <n>\n"
                      "  --screenshot-at-frame <n> <file.png>\n"
-                     "  --no-flip-model                      Windows: present with a plain OpenGL swap\n"
+                     "  --flip-model | --no-flip-model       Windows: present through Direct3D, or with a plain OpenGL swap\n"
+                     "                                       (default: Direct3D, except on Intel graphics)\n"
                      "game:\n"
                      "  --no-fast-loading                    cartridge reads at the card's speed\n"
                      "  --cpu-speed 1|2|4                    the ARM9 at this many times the DS's clock (default 4)\n"
@@ -1562,8 +1626,10 @@ int main(int argc, char** argv) {
                      "start screen and setup:\n"
                      "  --prelaunch                          show the start screen even with a ROM on the command line\n"
                      "  --first-run                          offer the Welcome presets again\n"
-                     "  --setup-rom <file>                   the start screen starts with this ROM\n"
+                     "  --setup-rom <file>                   the start screen starts with this ROM (or --setup-rom=<file>)\n"
                      "  --setup-only                         set up from --setup-rom without a window, then exit\n"
+                     "  --prepare                            --setup-only for a launcher: prints \"progress <0..1> <step>\" lines on stdout\n"
+                     "  --skip-start-screen                  go straight to the game when it is set up (Settings, Interface does this for good)\n"
                      "  --toolchain <dir>                    the compiler to build the game with (default: next to the program)\n"
                      "  --data-dir <folder>                  keep the settings, the save and the game in this folder\n"
                      "testing:\n"
@@ -1617,9 +1683,9 @@ int main(int argc, char** argv) {
     uint64_t exit_after_frames = 0, crash_at_frame = 0, abort_at_frame = 0, report_at_frame = 0;
     std::multimap<uint64_t, std::string> set_at;
     std::multimap<uint64_t, std::pair<int, int>> resize_at;
-    bool allow_flip_model = true;
+    video::FlipModel flip_model = video::FlipModel::Auto;
     std::filesystem::path game_module_path = GameModule::default_path();
-    bool module_given = false, setup_only = false;
+    bool module_given = false, setup_only = false, prepare_lines = false, skip_start_screen = false;
     std::filesystem::path setup_rom, toolchain_dir, ui_script_path, ui_shot_dir = ".";
     bool force_prelaunch = false, first_run = false, no_exe_icon = false;
     std::string update_check_as;  // testing: --update-check-as <version>
@@ -1640,7 +1706,9 @@ int main(int argc, char** argv) {
         else if (a == "--trace-threads")
             options.trace_threads = true;
         else if (a == "--no-flip-model")
-            allow_flip_model = false;
+            flip_model = video::FlipModel::Off;
+        else if (a == "--flip-model")
+            flip_model = video::FlipModel::On;
         else if (a == "--no-skip-logos")
             settings.skip_logos = false;
         else if (a == "--perf")
@@ -1762,6 +1830,11 @@ int main(int argc, char** argv) {
             no_exe_icon = true;
         } else if (a == "--setup-only") {
             setup_only = true;
+        } else if (a == "--prepare") {
+            setup_only = true;
+            prepare_lines = true;
+        } else if (a == "--skip-start-screen") {
+            skip_start_screen = true;
         } else if (a == "--ui-script" && has_value) {
             ui_script_path = argv[++i];
         } else if (a == "--ui-shots" && has_value) {
@@ -1772,6 +1845,8 @@ int main(int argc, char** argv) {
             ++i;  // (read above)
         } else if (a == "--setup-rom" && has_value) {
             setup_rom = argv[++i];
+        } else if (a.rfind("--setup-rom=", 0) == 0) {
+            setup_rom = a.substr(std::strlen("--setup-rom="));
         } else if (a == "--toolchain" && has_value) {
             toolchain_dir = argv[++i];
         } else if (a == "--save-file" && has_value)
@@ -1856,11 +1931,29 @@ int main(int argc, char** argv) {
             return 1;
         }
         status = setup::check(data_dir);
+        if (prepare_lines && status.state == setup::State::Ready) {
+            // (a launcher runs --prepare after every update: built already by this version from the same ROM, there is
+            // nothing to do)
+            bool same_rom = setup_rom.empty();
+            if (!same_rom) {
+                const setup::RomCheck given = setup::verify_rom(setup_rom), kept = setup::verify_rom(status.rom);
+                same_rom = given.ok && kept.ok && given.sha1 == kept.sha1;
+            }
+            if (same_rom) {
+                std::printf("progress 1 Already built\n");
+                return 0;
+            }
+        }
         if (setup_only) {
             // No window: setup from the command line (testing).
             setup::Request request{data_dir, setup_rom, toolchain_dir};
             setup::Callbacks callbacks;
-            callbacks.progress = [](float f, const std::string& step) {
+            callbacks.progress = [prepare_lines](float f, const std::string& step) {
+                if (prepare_lines) {
+                    std::printf("progress %.2f %s\n", f, step.c_str());
+                    std::fflush(stdout);  // (the launcher reads a pipe, which is not flushed by line)
+                    return;
+                }
                 std::fprintf(stderr, "[%3d%%] %s\n", int(f * 100), step.c_str());
             };
             const setup::Result result = setup::run(request, callbacks);
@@ -1963,7 +2056,7 @@ int main(int argc, char** argv) {
     host.perf = options.perf;
     host.set_at = set_at;
     host.resize_at = resize_at;
-    host.allow_flip_model = allow_flip_model;
+    host.flip_model = flip_model;
     host.data_dir = data_dir;
     host.toolchain_dir = toolchain_dir;
     host.status = status;
@@ -1971,12 +2064,14 @@ int main(int argc, char** argv) {
     host.ui_shot_dir = ui_shot_dir;
     // The start screen is shown on every launch (Dusklight's prelaunch), unless the settings skip it and a game is ready
     // to run, or a ROM was given on the command line.
-    host.show_prelaunch = force_prelaunch || (!explicit_rom && !(host.settings.skip_prelaunch && status.state == setup::State::Ready));
+    const bool skip_prelaunch = host.settings.skip_prelaunch || skip_start_screen;
+    host.show_prelaunch = force_prelaunch || (!explicit_rom && !(skip_prelaunch && status.state == setup::State::Ready));
     // A newer release on GitHub (Settings -> Interface turns this off); test runs never look.
     if (!update_check_as.empty()) update::start(update_check_as);
     else if (!testing && host.settings.check_updates) update::start(report::version());
     game.fullscreen = host.settings.fullscreen;
     host.settings.fullscreen = false;  // the window starts windowed; set_fullscreen below records the state
+    if (!testing) std::fprintf(stderr, "settings: %s\n", settings_summary(settings).c_str());
     if (!host.open_window()) return 1;
 
     // The game runs on a thread of its own (see SdlHost::open_window); this one keeps the window's events flowing.

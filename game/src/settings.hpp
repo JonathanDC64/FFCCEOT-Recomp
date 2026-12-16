@@ -75,6 +75,8 @@ struct Settings {
 // Returns false if the file does not exist.
 bool load_settings(const std::filesystem::path& path, Settings& s);
 bool save_settings(const std::filesystem::path& path, const Settings& s);
+// The settings that decide how heavy the game is to run, on one line, for the log.
+std::string settings_summary(const Settings& s);
 // Sets one setting by its settings.ini key and value ("display.aspect", "21:9"). False if either is not valid.
 bool set_setting(Settings& s, const std::string& key, const std::string& value);
 

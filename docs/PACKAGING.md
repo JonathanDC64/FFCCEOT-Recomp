@@ -6,7 +6,7 @@ Decisions marked *decided* came out of a Q&A with the project owner; the rest ar
 ## 0. Making a package
 
 ```
-python tools/package.py windows [--version 0.3.1-alpha] [--llvm-dir "C:/Program Files/LLVM"] [--no-build]
+python tools/package.py windows [--version 0.3.2-alpha] [--llvm-dir "C:/Program Files/LLVM"] [--no-build]
 ```
 
 It configures a clean `build/pkg-windows` (`-DFFCC_PACKAGE=ON`: source paths are mapped away and the PDB path is just
@@ -17,7 +17,7 @@ SHA-256), adds the licences (`NOTICE.md`, `licenses/`), scans the result for gam
 module, generated code) and writes `dist/FFCCEOT-Recomp-<version>-windows-x64.zip`. Releases are published by hand, as drafts.
 
 ```
-python tools/package.py linux [--version 0.3.1-alpha]
+python tools/package.py linux [--version 0.3.2-alpha]
 python tools/package.py linux --smoke "<path of your ROM>"
 ```
 
@@ -36,6 +36,11 @@ AppImage mount, `portable.txt` is looked for next to the `.AppImage` file.
 attaches both packages plus `SHA256SUMS.txt` to a **draft** pre-release: nothing becomes public until the owner publishes
 it. It is idle while Actions are off (quota back on 2026-11-01); until then run the commands by hand and upload the files
 to a draft release.
+
+Both packages carry `recomplauncher.json` (Windows: next to `ffcc.exe`; Linux: at the AppDir root), with which
+[RecompLauncher](https://recomplauncher.com) sets the game up (`--prepare`), starts it past the start screen and shows the
+main settings on the game's page. It passes them as command-line options: change the two together. Everything is kept in
+the launcher's `recompdata` folder. The format is described in the [SDK](https://github.com/elripalda/RecompLauncher-SDK).
 
 Not done on Linux yet: the crash dialog (the log and system information in problem reports do work) and local wireless
 between instances (Windows only).
