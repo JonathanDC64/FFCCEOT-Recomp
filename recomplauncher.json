@@ -1,0 +1,114 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Final Fantasy Crystal Chronicles: Echoes of Time",
+  "repo": "JonathanDC64/FFCCEOT-Recomp",
+  "start": {
+    "program": ["ffcc.exe", "AppRun"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        { "path": "{install}/data/settings.ini", "if": "{install}/portable.txt" },
+        { "path": "{config}/FFCCEOT-Recomp/EchoesOfTime/settings.ini", "if": "{install}/ffcc.exe" },
+        { "path": "{local}/FFCCEOT-Recomp/EchoesOfTime/settings.ini" }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "renderer",
+      "label": "Renderer",
+      "group": "Video",
+      "help": "OpenGL draws at a higher resolution and supports widescreen. Software is the exact DS picture and needs almost nothing from the graphics card.",
+      "choices": [
+        { "label": "OpenGL", "set": { "graphics.renderer": "opengl" } },
+        { "label": "Software", "set": { "graphics.renderer": "software" } }
+      ],
+      "defaults": { "graphics.renderer": "opengl" }
+    },
+    {
+      "id": "resolution",
+      "label": "Internal Resolution",
+      "group": "Video",
+      "help": "How sharp the 3D picture is. Lower it if the game runs slowly.",
+      "choices": [
+        { "label": "Match the window", "set": { "graphics.scale": "auto" } },
+        { "label": "1x (256x192)", "set": { "graphics.scale": "1" } },
+        { "label": "2x", "set": { "graphics.scale": "2" } },
+        { "label": "3x", "set": { "graphics.scale": "3" } },
+        { "label": "4x", "set": { "graphics.scale": "4" } },
+        { "label": "6x", "set": { "graphics.scale": "6" } },
+        { "label": "8x", "set": { "graphics.scale": "8" } }
+      ],
+      "defaults": { "graphics.scale": "auto" },
+      "when": { "graphics.renderer": "opengl" }
+    },
+    {
+      "id": "frame-rate",
+      "label": "3D Frame Rate",
+      "group": "Video",
+      "help": "The game draws its 3D at 30 fps. The others show blended pictures in between. The display's refresh rate needs the OpenGL renderer and is the heaviest.",
+      "choices": [
+        { "label": "30 fps (original)", "set": { "graphics.interpolate": "false", "graphics.display_rate": "false" } },
+        { "label": "60 fps", "set": { "graphics.interpolate": "true", "graphics.display_rate": "false" } },
+        { "label": "Display refresh rate", "set": { "graphics.interpolate": "true", "graphics.display_rate": "true" } }
+      ],
+      "defaults": { "graphics.interpolate": "true", "graphics.display_rate": "false" }
+    },
+    {
+      "id": "aspect",
+      "label": "Aspect Ratio",
+      "group": "Video",
+      "help": "A wider picture shows more of the world to the sides. Needs the OpenGL renderer.",
+      "choices": [
+        { "label": "4:3 (original)", "set": { "display.aspect": "4:3" } },
+        { "label": "16:9", "set": { "display.aspect": "16:9" } },
+        { "label": "16:10", "set": { "display.aspect": "16:10" } },
+        { "label": "21:9", "set": { "display.aspect": "21:9" } },
+        { "label": "32:9", "set": { "display.aspect": "32:9" } }
+      ],
+      "defaults": { "display.aspect": "4:3" },
+      "when": { "graphics.renderer": "opengl" }
+    },
+    {
+      "id": "fullscreen",
+      "label": "Fullscreen",
+      "group": "Video",
+      "help": "Borderless, over the whole display. F11 switches it while playing.",
+      "choices": [
+        { "label": "Off", "set": { "display.fullscreen": "false" } },
+        { "label": "On", "set": { "display.fullscreen": "true" } }
+      ],
+      "defaults": { "display.fullscreen": "false" }
+    },
+    {
+      "id": "language",
+      "label": "Language",
+      "group": "Game",
+      "help": "The language of the game's text. German is only in the European version.",
+      "choices": [
+        { "label": "English", "set": { "game.language": "english" } },
+        { "label": "French", "set": { "game.language": "french" } },
+        { "label": "German", "set": { "game.language": "german" } },
+        { "label": "Spanish", "set": { "game.language": "spanish" } }
+      ],
+      "defaults": { "game.language": "english" }
+    },
+    {
+      "id": "cpu-speed",
+      "label": "Emulated CPU Speed",
+      "group": "Game",
+      "help": "Faster than the DS removes the game's own slowdowns. It does not change how fast the game plays.",
+      "advanced": true,
+      "choices": [
+        { "label": "1x (DS)", "set": { "game.cpu_speed": "1" } },
+        { "label": "2x", "set": { "game.cpu_speed": "2" } },
+        { "label": "4x", "set": { "game.cpu_speed": "4" } }
+      ],
+      "defaults": { "game.cpu_speed": "4" }
+    }
+  ]
+}

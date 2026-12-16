@@ -256,6 +256,16 @@ bool load_settings(const std::filesystem::path& path, Settings& s) {
     return true;
 }
 
+std::string settings_summary(const Settings& s) {
+    std::string out;
+    for (const Field& fd : kFields) {
+        const std::string key = fd.key;
+        if (key.rfind("display.", 0) != 0 && key.rfind("graphics.", 0) != 0 && key != "game.cpu_speed") continue;
+        out += (out.empty() ? "" : ", ") + key.substr(key.find('.') + 1) + " " + fd.get(s);
+    }
+    return out;
+}
+
 bool set_setting(Settings& s, const std::string& key, const std::string& value) {
     for (const Field& fd : kFields)
         if (key == fd.key) return fd.set(s, value);

@@ -61,15 +61,18 @@ struct ScreenView {
 
 class FlipPresenter;
 
+// Windows: whether frames are shown through a DXGI flip-model swapchain. Auto: when the driver allows it, except on Intel
+// graphics, where sharing the frame with Direct3D can be slow enough to make the game unplayable.
+enum class FlipModel { Auto, On, Off };
+
 class Presenter {
 public:
     Presenter();
     ~Presenter();
 
     // Creates the GL context (4.3 core if available, else 3.3 core) on `window` and loads its functions. On Windows,
-    // frames are shown through a DXGI flip-model swapchain when the driver allows it (unless `allow_flip_model` is
-    // false), else with an ordinary GL swap.
-    bool init(SDL_Window* window, bool allow_flip_model = true);
+    // frames are shown through a DXGI flip-model swapchain (see FlipModel), else with an ordinary GL swap.
+    bool init(SDL_Window* window, FlipModel flip_model = FlipModel::Auto);
     // Destroys the context (before the window goes).
     void shutdown();
 
@@ -85,7 +88,7 @@ public:
 
     // The Windows layout: the other screen is shown in a window of its own (opened and closed by the frontend, which
     // owns it), drawn and shown with every frame that present() shows. It has no menu or screenshots.
-    bool open_second(SDL_Window* window, bool allow_flip_model = true);
+    bool open_second(SDL_Window* window);
     void close_second();
     bool has_second() const { return window2_ != nullptr; }
     void layout_second(int window_px_w, int window_px_h, const LayoutSettings& settings);

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
 
@@ -152,7 +153,7 @@ class FlipPresenter {};  // Windows only
 Presenter::Presenter() = default;
 Presenter::~Presenter() { shutdown(); }
 
-bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
+bool Presenter::init(SDL_Window* window, FlipModel flip_model) {
     window_ = window;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 #ifdef __APPLE__
@@ -212,7 +213,9 @@ bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
     soft_tex_ = t;
 
 #ifdef _WIN32
-    if (allow_flip_model) {
+    const char* vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+    const bool intel = vendor && std::strstr(vendor, "Intel");
+    if (flip_model == FlipModel::On || (flip_model == FlipModel::Auto && !intel)) {
         void* hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
         auto flip = std::make_unique<FlipPresenter>();
         std::string error;
@@ -223,10 +226,10 @@ bool Presenter::init(SDL_Window* window, bool allow_flip_model) {
             std::printf("presentation: OpenGL swap (flip model unavailable: %s)\n", error.c_str());
         }
     } else {
-        std::printf("presentation: OpenGL swap\n");
+        std::printf("presentation: OpenGL swap%s\n", flip_model == FlipModel::Auto ? " (Intel graphics)" : "");
     }
 #else
-    (void)allow_flip_model;
+    (void)flip_model;
 #endif
     return true;
 }
@@ -448,11 +451,11 @@ void Presenter::draw_picture(const Rect& r, float opacity, Filter filter, int wi
     glBindTexture(GL_TEXTURE_2D_ARRAY, frame->top ? soft_tex_ : frame->gl_texture);  // (the screens' texture, for the next view)
 }
 
-bool Presenter::open_second(SDL_Window* window, bool allow_flip_model) {
+bool Presenter::open_second(SDL_Window* window) {
     close_second();
     window2_ = window;
 #ifdef _WIN32
-    if (allow_flip_model && flip_) {  // (the first window's choice: a GL swap if it had none)
+    if (flip_) {  // (as the first window)
         void* hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
         auto flip = std::make_unique<FlipPresenter>();
         std::string error;
@@ -461,8 +464,6 @@ bool Presenter::open_second(SDL_Window* window, bool allow_flip_model) {
         else
             std::printf("second window: OpenGL swap (flip model unavailable: %s)\n", error.c_str());
     }
-#else
-    (void)allow_flip_model;
 #endif
     return true;
 }

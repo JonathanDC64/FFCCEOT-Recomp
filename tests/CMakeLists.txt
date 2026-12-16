@@ -49,6 +49,11 @@ add_executable(test_spell_ring test_spell_ring.cpp ${PROJECT_SOURCE_DIR}/game/sr
 target_include_directories(test_spell_ring PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 add_test(NAME spell_ring COMMAND test_spell_ring)
 
+# The speed line in the log, and the start screen's check that the game keeps up.
+add_executable(test_speed_log test_speed_log.cpp)
+target_include_directories(test_speed_log PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
+add_test(NAME speed_log COMMAND test_speed_log)
+
 # The update check's release list, version comparison and notes (no network needed).
 add_executable(test_release_info test_release_info.cpp ${PROJECT_SOURCE_DIR}/game/src/release_info.cpp)
 target_include_directories(test_release_info PRIVATE ${PROJECT_SOURCE_DIR}/game/src)

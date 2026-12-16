@@ -454,7 +454,7 @@ and the screen goes black for a few seconds, as with exclusive fullscreen.
 promote the borderless window to independent flip (direct to the display, no extra latency) and demote it on alt-tab
 without a mode change or a black screen. Everything still renders with OpenGL (melonDS's renderers, the screen pass
 and the menu); `game/src/flip_present.cpp` bridges to Direct3D 11 with `WGL_NV_DX_interop2` (supported by NVIDIA,
-AMD and Intel drivers):
+AMD and Intel drivers, but see below for Intel):
 
 1. the frame is drawn into an offscreen GL framebuffer (the presenter binds it; RmlUi's GL3 renderer is patched at
    configure time to end its frame on the framebuffer bound when the frame began, rather than framebuffer 0);
@@ -463,8 +463,10 @@ AMD and Intel drivers):
    frames; the flip model shows the newest frame at the next refresh, without tearing).
 
 The Direct3D device is created on the adapter that drives the window's monitor (not the default one, which on a PC with an integrated and a discrete GPU can be the other). The two extra copies are at window resolution and cost well under a millisecond. The window is sized exactly to the
-display. If the interop is missing (or `--no-flip-model` is passed), presentation falls back to a GL swap and the
-window is made one pixel taller than the display, which fails the driver's exact-match test and keeps it composited
+display. **On Intel graphics** the GL swap is used instead: on a UHD Graphics laptop (i5-10210U, driver 31.0.101.2145) the player
+reported the game as unplayable with the flip model and playable with `--no-flip-model`, with the software
+renderer at 1x both times (`--flip-model` forces it, to compare). If the interop is missing (or `--no-flip-model` is passed), presentation also falls back to a GL swap. With a GL
+swap the window is made one pixel taller than the display, which fails the driver's exact-match test and keeps it composited
 (the shell still hides the taskbar; Godot and Chromium use the same trick), at about one frame of extra latency.
 
 **Later:** the native renderer (§5.1) on SDL_GPU presents through D3D12/Vulkan swapchains, which are flip-model
