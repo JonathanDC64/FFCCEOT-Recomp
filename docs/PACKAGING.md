@@ -37,10 +37,10 @@ attaches both packages plus `SHA256SUMS.txt` to a **draft** pre-release: nothing
 it. It is idle while Actions are off (quota back on 2026-11-01); until then run the commands by hand and upload the files
 to a draft release.
 
-Both packages carry `recomplauncher.json` (Windows: next to `ffcc.exe`; Linux: at the AppDir root), which lets
-[RecompLauncher](https://recomplauncher.com) show the main settings on the game's page and write them to `settings.ini`
-before it starts the game. Its keys, values and defaults are those of `game/src/settings.cpp` and `settings.hpp`: change
-them together. The format is described in the [SDK](https://github.com/elripalda/RecompLauncher-SDK).
+Both packages carry `recomplauncher.json` (Windows: next to `ffcc.exe`; Linux: at the AppDir root), with which
+[RecompLauncher](https://recomplauncher.com) sets the game up (`--prepare`), starts it past the start screen and shows the
+main settings on the game's page. It passes them as command-line options: change the two together. Everything is kept in
+the launcher's `recompdata` folder. The format is described in the [SDK](https://github.com/elripalda/RecompLauncher-SDK).
 
 Not done on Linux yet: the crash dialog (the log and system information in problem reports do work) and local wireless
 between instances (Windows only).

@@ -58,3 +58,9 @@ add_test(NAME speed_log COMMAND test_speed_log)
 add_executable(test_release_info test_release_info.cpp ${PROJECT_SOURCE_DIR}/game/src/release_info.cpp)
 target_include_directories(test_release_info PRIVATE ${PROJECT_SOURCE_DIR}/game/src)
 add_test(NAME release_info COMMAND test_release_info)
+
+# RecompLauncher's data folder (RECOMPLAUNCHER_DATA) without --data-dir: it is used, and the data in the system's usual
+# place is left as it is (tests/launcher_data.cmake; Linux, where that place can be moved to a scratch folder).
+if(TARGET ffcc AND UNIX AND NOT APPLE)
+  add_test(NAME launcher_data COMMAND ${CMAKE_COMMAND} -DFFCC=$<TARGET_FILE:ffcc> -P ${CMAKE_CURRENT_SOURCE_DIR}/launcher_data.cmake)
+endif()

@@ -1520,20 +1520,36 @@ int main(int argc, char** argv) {
     std::filesystem::path data_dir, save_path, settings_path;
     bool data_dir_given = false;
     {
-        // --data-dir <folder> (testing) keeps everything in that folder; portable.txt next to the program keeps it in a
-        // data folder beside it.
+        // --data-dir <folder> keeps everything in that folder; portable.txt next to the program keeps it in a data folder
+        // beside it.
         const char* base_path = SDL_GetBasePath();
         // (an AppImage runs from a read-only mount: "next to the program" is next to the .AppImage file)
         std::string appimage_dir;
         if (const char* appimage = std::getenv("APPIMAGE")) appimage_dir = std::filesystem::path(appimage).parent_path().string();
+        // (an unpacked AppImage, as RecompLauncher runs it: APPDIR is its folder, the one with AppRun, when this
+        // program is inside it)
+        else if (const char* appdir = std::getenv("APPDIR"); appdir && *appdir && base_path) {
+            std::error_code e;
+            const std::filesystem::path dir = std::filesystem::weakly_canonical(appdir, e);
+            const std::filesystem::path self = std::filesystem::weakly_canonical(base_path, e);
+            const auto d = std::mismatch(dir.begin(), dir.end(), self.begin(), self.end()).first;
+            if (!dir.empty() && d == dir.end()) appimage_dir = dir.string();
+        }
         const char* base = appimage_dir.empty() ? base_path : appimage_dir.c_str();
         std::error_code ec;
         std::filesystem::path given;
         for (int i = first_option; i + 1 < argc; i++)
             if (std::strcmp(argv[i], "--data-dir") == 0) given = argv[i + 1];
-        data_dir_given = !given.empty();
+        // (RecompLauncher passes its data folder, RECOMPLAUNCHER_DATA, as --data-dir)
+        const char* launcher_data = std::getenv("RECOMPLAUNCHER_DATA");
+        bool from_launcher = false;
         if (!given.empty()) {
             data_dir = given;
+            std::filesystem::create_directories(data_dir, ec);
+            from_launcher = launcher_data && *launcher_data && std::filesystem::equivalent(given, launcher_data, ec);
+        } else if (launcher_data && *launcher_data) {
+            // (without --data-dir too, when the player skipped its Easy Setup: it wins over portable.txt)
+            data_dir = launcher_data;
             std::filesystem::create_directories(data_dir, ec);
         } else if (base && std::filesystem::exists(std::filesystem::path(base) / "portable.txt", ec)) {
             data_dir = std::filesystem::path(base) / "data";
@@ -1542,6 +1558,8 @@ int main(int argc, char** argv) {
             data_dir = pref;
             SDL_free(pref);
         }
+        // (the Windows exe's icon is still written when the launcher gives the folder: --data-dir alone is for tests)
+        data_dir_given = !given.empty() && !from_launcher;
         if (!data_dir.empty()) {
             save_path = data_dir / "saves" / "cfie.sav";
             settings_path = data_dir / "settings.ini";
@@ -1552,8 +1570,8 @@ int main(int argc, char** argv) {
     for (int i = first_option; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--no-settings" || a == "--input-script" || a == "--ui-script" || a == "--unpaced" ||
-            a == "--exit-after-frames" || a == "--help" || a == "-h")
-            testing = true;
+            a == "--exit-after-frames" || a == "--help" || a == "-h" || a == "--prepare")
+            testing = true;  // (--prepare: a launcher reads its stdout, which the log would otherwise take over)
     }
     report::set_data_dir(data_dir);
     if (!testing) {
@@ -1608,8 +1626,10 @@ int main(int argc, char** argv) {
                      "start screen and setup:\n"
                      "  --prelaunch                          show the start screen even with a ROM on the command line\n"
                      "  --first-run                          offer the Welcome presets again\n"
-                     "  --setup-rom <file>                   the start screen starts with this ROM\n"
+                     "  --setup-rom <file>                   the start screen starts with this ROM (or --setup-rom=<file>)\n"
                      "  --setup-only                         set up from --setup-rom without a window, then exit\n"
+                     "  --prepare                            --setup-only for a launcher: prints \"progress <0..1> <step>\" lines on stdout\n"
+                     "  --skip-start-screen                  go straight to the game when it is set up (Settings, Interface does this for good)\n"
                      "  --toolchain <dir>                    the compiler to build the game with (default: next to the program)\n"
                      "  --data-dir <folder>                  keep the settings, the save and the game in this folder\n"
                      "testing:\n"
@@ -1665,7 +1685,7 @@ int main(int argc, char** argv) {
     std::multimap<uint64_t, std::pair<int, int>> resize_at;
     video::FlipModel flip_model = video::FlipModel::Auto;
     std::filesystem::path game_module_path = GameModule::default_path();
-    bool module_given = false, setup_only = false;
+    bool module_given = false, setup_only = false, prepare_lines = false, skip_start_screen = false;
     std::filesystem::path setup_rom, toolchain_dir, ui_script_path, ui_shot_dir = ".";
     bool force_prelaunch = false, first_run = false, no_exe_icon = false;
     std::string update_check_as;  // testing: --update-check-as <version>
@@ -1810,6 +1830,11 @@ int main(int argc, char** argv) {
             no_exe_icon = true;
         } else if (a == "--setup-only") {
             setup_only = true;
+        } else if (a == "--prepare") {
+            setup_only = true;
+            prepare_lines = true;
+        } else if (a == "--skip-start-screen") {
+            skip_start_screen = true;
         } else if (a == "--ui-script" && has_value) {
             ui_script_path = argv[++i];
         } else if (a == "--ui-shots" && has_value) {
@@ -1820,6 +1845,8 @@ int main(int argc, char** argv) {
             ++i;  // (read above)
         } else if (a == "--setup-rom" && has_value) {
             setup_rom = argv[++i];
+        } else if (a.rfind("--setup-rom=", 0) == 0) {
+            setup_rom = a.substr(std::strlen("--setup-rom="));
         } else if (a == "--toolchain" && has_value) {
             toolchain_dir = argv[++i];
         } else if (a == "--save-file" && has_value)
@@ -1904,11 +1931,29 @@ int main(int argc, char** argv) {
             return 1;
         }
         status = setup::check(data_dir);
+        if (prepare_lines && status.state == setup::State::Ready) {
+            // (a launcher runs --prepare after every update: built already by this version from the same ROM, there is
+            // nothing to do)
+            bool same_rom = setup_rom.empty();
+            if (!same_rom) {
+                const setup::RomCheck given = setup::verify_rom(setup_rom), kept = setup::verify_rom(status.rom);
+                same_rom = given.ok && kept.ok && given.sha1 == kept.sha1;
+            }
+            if (same_rom) {
+                std::printf("progress 1 Already built\n");
+                return 0;
+            }
+        }
         if (setup_only) {
             // No window: setup from the command line (testing).
             setup::Request request{data_dir, setup_rom, toolchain_dir};
             setup::Callbacks callbacks;
-            callbacks.progress = [](float f, const std::string& step) {
+            callbacks.progress = [prepare_lines](float f, const std::string& step) {
+                if (prepare_lines) {
+                    std::printf("progress %.2f %s\n", f, step.c_str());
+                    std::fflush(stdout);  // (the launcher reads a pipe, which is not flushed by line)
+                    return;
+                }
                 std::fprintf(stderr, "[%3d%%] %s\n", int(f * 100), step.c_str());
             };
             const setup::Result result = setup::run(request, callbacks);
@@ -2019,7 +2064,8 @@ int main(int argc, char** argv) {
     host.ui_shot_dir = ui_shot_dir;
     // The start screen is shown on every launch (Dusklight's prelaunch), unless the settings skip it and a game is ready
     // to run, or a ROM was given on the command line.
-    host.show_prelaunch = force_prelaunch || (!explicit_rom && !(host.settings.skip_prelaunch && status.state == setup::State::Ready));
+    const bool skip_prelaunch = host.settings.skip_prelaunch || skip_start_screen;
+    host.show_prelaunch = force_prelaunch || (!explicit_rom && !(skip_prelaunch && status.state == setup::State::Ready));
     // A newer release on GitHub (Settings -> Interface turns this off); test runs never look.
     if (!update_check_as.empty()) update::start(update_check_as);
     else if (!testing && host.settings.check_updates) update::start(report::version());

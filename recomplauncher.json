@@ -3,112 +3,120 @@
   "format": 1,
   "name": "Final Fantasy Crystal Chronicles: Echoes of Time",
   "repo": "JonathanDC64/FFCCEOT-Recomp",
-  "start": {
-    "program": ["ffcc.exe", "AppRun"]
+  "game": {
+    "kind": "iso",
+    "label": "Your dump (.nds) of Final Fantasy Crystal Chronicles: Echoes of Time, the USA (CFIE) or the European (CFIP) release.",
+    "dumps": [
+      { "name": "USA", "size": 134217728, "crc32": "86c071f1" },
+      { "name": "Europe", "crc32": "2dbad135" }
+    ]
   },
-  "config": [
+  "prepare": {
+    "program": ["ffcc.exe", "FFCCEOT-Recomp.AppImage"],
+    "args": ["--prepare", "--data-dir", "{data}", "--setup-rom={game}"],
+    "label": "Building the game from your ROM",
+    "done": ["{data}/game/manifest.ini"],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": ["ffcc.exe", "FFCCEOT-Recomp.AppImage"],
+    "args": ["--skip-start-screen", "--data-dir", "{data}"]
+  },
+  "folders": {
+    "game": [
+      { "path": "{data}/game" }
+    ],
+    "saves": [
+      { "path": "{data}/saves" }
+    ],
+    "logs": [
+      { "path": "{data}/logs" }
+    ]
+  },
+  "saves": ["{data}/saves"],
+  "settings": [
     {
-      "id": "main",
-      "format": "ini",
-      "file": [
-        { "path": "{install}/data/settings.ini", "if": "{install}/portable.txt" },
-        { "path": "{config}/FFCCEOT-Recomp/EchoesOfTime/settings.ini", "if": "{install}/ffcc.exe" },
-        { "path": "{local}/FFCCEOT-Recomp/EchoesOfTime/settings.ini" }
+      "id": "window", "label": "Window", "in": "args",
+      "help": "Borderless fullscreen fills your screen. F11 switches in the game.",
+      "choices": [
+        { "label": "Game's setting", "args": [] },
+        { "label": "Fullscreen", "args": ["--fullscreen"] }
+      ]
+    },
+    {
+      "id": "layout", "label": "Screens", "in": "args",
+      "help": "How the DS's two screens are laid out. Single shows the top screen, with the touch screen as a small picture in the corner.",
+      "choices": [
+        { "label": "Game's setting", "args": [] },
+        { "label": "Single screen", "args": ["--layout", "single"] },
+        { "label": "Main and side", "args": ["--layout", "main-side"] },
+        { "label": "Stacked", "args": ["--layout", "stacked"] },
+        { "label": "Side by side", "args": ["--layout", "side"] }
+      ]
+    },
+    {
+      "id": "renderer", "label": "Renderer", "in": "args",
+      "help": "What draws the 3D. Software uses only the processor, at the DS's own resolution.",
+      "choices": [
+        { "label": "Game's setting", "args": [] },
+        { "label": "OpenGL", "args": ["--renderer", "opengl"] },
+        { "label": "Software", "args": ["--renderer", "software"] }
+      ]
+    },
+    {
+      "id": "resolution", "label": "Resolution", "in": "args",
+      "help": "How sharp the 3D is drawn. Auto matches your window. Higher needs a faster graphics card.",
+      "choices": [
+        { "label": "Game's setting", "args": [] },
+        { "label": "Auto", "args": ["--scale", "auto"] },
+        { "label": "2x", "args": ["--scale", "2"] },
+        { "label": "4x", "args": ["--scale", "4"] },
+        { "label": "8x", "args": ["--scale", "8"] }
+      ]
+    },
+    {
+      "id": "aspect", "label": "Picture shape", "in": "args",
+      "help": "The DS is 4:3. A wider picture shows more of the world to the sides.",
+      "choices": [
+        { "label": "Game's setting", "args": [] },
+        { "label": "4:3", "args": ["--aspect", "4:3"] },
+        { "label": "16:9", "args": ["--aspect", "16:9"] },
+        { "label": "21:9", "args": ["--aspect", "21:9"] }
+      ]
+    },
+    {
+      "id": "textures", "label": "Textures", "in": "args",
+      "help": "Smoothing removes the blocky look of the DS textures. Off keeps them as on the console.",
+      "choices": [
+        { "label": "Game's setting", "args": [] },
+        { "label": "Off", "args": ["--texture-smoothing", "off"] },
+        { "label": "Smooth", "args": ["--texture-smoothing", "smooth"] },
+        { "label": "Sharp", "args": ["--texture-smoothing", "sharp"] }
+      ]
+    },
+    {
+      "id": "motion", "label": "3D frame rate", "in": "args",
+      "help": "The game draws its 3D at 30 fps. 60 fps or your screen's rate fills in the frames between.",
+      "choices": [
+        { "label": "Game's setting", "args": [] },
+        { "label": "30 fps", "args": ["--no-interpolate"] },
+        { "label": "60 fps", "args": ["--interpolate", "--no-display-rate"] },
+        { "label": "Screen's rate", "args": ["--interpolate", "--display-rate"] }
+      ]
+    },
+    {
+      "id": "cpu", "label": "Emulated CPU speed", "in": "args", "advanced": true,
+      "help": "4x is the game's normal setting here and shortens its slowdowns. 1x is the DS's own speed.",
+      "choices": [
+        { "label": "Game's setting", "args": [] },
+        { "label": "1x", "args": ["--cpu-speed", "1"] },
+        { "label": "2x", "args": ["--cpu-speed", "2"] },
+        { "label": "4x", "args": ["--cpu-speed", "4"] }
       ]
     }
   ],
-  "settings": [
-    {
-      "id": "renderer",
-      "label": "Renderer",
-      "group": "Video",
-      "help": "OpenGL draws at a higher resolution and supports widescreen. Software is the exact DS picture and needs almost nothing from the graphics card.",
-      "choices": [
-        { "label": "OpenGL", "set": { "graphics.renderer": "opengl" } },
-        { "label": "Software", "set": { "graphics.renderer": "software" } }
-      ],
-      "defaults": { "graphics.renderer": "opengl" }
-    },
-    {
-      "id": "resolution",
-      "label": "Internal Resolution",
-      "group": "Video",
-      "help": "How sharp the 3D picture is. Lower it if the game runs slowly.",
-      "choices": [
-        { "label": "Match the window", "set": { "graphics.scale": "auto" } },
-        { "label": "1x (256x192)", "set": { "graphics.scale": "1" } },
-        { "label": "2x", "set": { "graphics.scale": "2" } },
-        { "label": "3x", "set": { "graphics.scale": "3" } },
-        { "label": "4x", "set": { "graphics.scale": "4" } },
-        { "label": "6x", "set": { "graphics.scale": "6" } },
-        { "label": "8x", "set": { "graphics.scale": "8" } }
-      ],
-      "defaults": { "graphics.scale": "auto" },
-      "when": { "graphics.renderer": "opengl" }
-    },
-    {
-      "id": "frame-rate",
-      "label": "3D Frame Rate",
-      "group": "Video",
-      "help": "The game draws its 3D at 30 fps. The others show blended pictures in between. The display's refresh rate needs the OpenGL renderer and is the heaviest.",
-      "choices": [
-        { "label": "30 fps (original)", "set": { "graphics.interpolate": "false", "graphics.display_rate": "false" } },
-        { "label": "60 fps", "set": { "graphics.interpolate": "true", "graphics.display_rate": "false" } },
-        { "label": "Display refresh rate", "set": { "graphics.interpolate": "true", "graphics.display_rate": "true" } }
-      ],
-      "defaults": { "graphics.interpolate": "true", "graphics.display_rate": "false" }
-    },
-    {
-      "id": "aspect",
-      "label": "Aspect Ratio",
-      "group": "Video",
-      "help": "A wider picture shows more of the world to the sides. Needs the OpenGL renderer.",
-      "choices": [
-        { "label": "4:3 (original)", "set": { "display.aspect": "4:3" } },
-        { "label": "16:9", "set": { "display.aspect": "16:9" } },
-        { "label": "16:10", "set": { "display.aspect": "16:10" } },
-        { "label": "21:9", "set": { "display.aspect": "21:9" } },
-        { "label": "32:9", "set": { "display.aspect": "32:9" } }
-      ],
-      "defaults": { "display.aspect": "4:3" },
-      "when": { "graphics.renderer": "opengl" }
-    },
-    {
-      "id": "fullscreen",
-      "label": "Fullscreen",
-      "group": "Video",
-      "help": "Borderless, over the whole display. F11 switches it while playing.",
-      "choices": [
-        { "label": "Off", "set": { "display.fullscreen": "false" } },
-        { "label": "On", "set": { "display.fullscreen": "true" } }
-      ],
-      "defaults": { "display.fullscreen": "false" }
-    },
-    {
-      "id": "language",
-      "label": "Language",
-      "group": "Game",
-      "help": "The language of the game's text. German is only in the European version.",
-      "choices": [
-        { "label": "English", "set": { "game.language": "english" } },
-        { "label": "French", "set": { "game.language": "french" } },
-        { "label": "German", "set": { "game.language": "german" } },
-        { "label": "Spanish", "set": { "game.language": "spanish" } }
-      ],
-      "defaults": { "game.language": "english" }
-    },
-    {
-      "id": "cpu-speed",
-      "label": "Emulated CPU Speed",
-      "group": "Game",
-      "help": "Faster than the DS removes the game's own slowdowns. It does not change how fast the game plays.",
-      "advanced": true,
-      "choices": [
-        { "label": "1x (DS)", "set": { "game.cpu_speed": "1" } },
-        { "label": "2x", "set": { "game.cpu_speed": "2" } },
-        { "label": "4x", "set": { "game.cpu_speed": "4" } }
-      ],
-      "defaults": { "game.cpu_speed": "4" }
-    }
+  "actions": [
+    { "id": "saves", "label": "Saves", "help": "Your saves, one per release (USA and Europe).", "open": "saves" },
+    { "id": "logs", "label": "Logs", "help": "The game's log, which goes with a problem report.", "open": "logs" }
   ]
 }
